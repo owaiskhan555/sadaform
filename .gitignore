@@ -1,0 +1,27 @@
+# Python & Backend
+backend/venv/
+venv/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite3
+.env
+.env.*
+
+# Runtime Media Artifacts (Keep docs/*.pdf)
+backend/media/uploads/
+backend/media/tts/
+backend/media/pdfs/
+backend/media/documents/
+media/
+
+# Next.js & Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.tsupgrader/
+standalone-result.json
+
+# OS & Editor
+.DS_Store
+Thumbs.db
