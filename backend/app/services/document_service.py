@@ -19,10 +19,29 @@ DOCS_DIR.mkdir(parents=True, exist_ok=True)
 # Optional ONNX OCR engine (loads if installed)
 _ocr_engine = None
 try:
-    RapidOCR = importlib.import_module("rapidocr_onnxruntime").RapidOCR
-    _ocr_engine = RapidOCR()
+    _RapidOCROnnx = importlib.import_module("rapidocr_onnxruntime").RapidOCR
+    _ocr_engine = _RapidOCROnnx()
 except Exception:
-    _ocr_engine = None
+    try:
+        _RapidOCRNew = importlib.import_module("rapidocr").RapidOCR
+
+        _new_engine = _RapidOCRNew()
+
+        def _ocr_engine(image_path: str):
+            out = _new_engine(image_path)
+            if isinstance(out, tuple):
+                return out
+            if getattr(out, "boxes", None) is not None and getattr(out, "txts", None) is not None:
+                scores = (
+                    out.scores
+                    if getattr(out, "scores", None) is not None
+                    else [1.0] * len(out.txts)
+                )
+                return [[b, t, s] for b, t, s in zip(out.boxes, out.txts, scores)], None
+            return None, None
+    except Exception:
+        _ocr_engine = None
+
 
 
 def extract_fields_from_image(image_path: str) -> dict:
