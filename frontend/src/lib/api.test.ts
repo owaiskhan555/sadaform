@@ -41,9 +41,16 @@ describe("API client", () => {
   it("builds media URLs without changing absolute URLs", () => {
     expect(mediaUrl(null)).toBe("");
     expect(mediaUrl("/uploads/file.pdf")).toBe("http://127.0.0.1:8000/uploads/file.pdf");
+    expect(mediaUrl("uploads/file.pdf")).toBe("http://127.0.0.1:8000/uploads/file.pdf");
     expect(mediaUrl("https://cdn.example.com/file.pdf")).toBe(
       "https://cdn.example.com/file.pdf"
     );
+    expect(mediaUrl("//cdn.example.com/file.pdf")).toBe("//cdn.example.com/file.pdf");
+  });
+
+  it("returns null when stored user JSON is malformed", () => {
+    values.set("sadaform_user", "{malformed");
+    expect(getStoredUser()).toBeNull();
   });
 
   it("saves and clears the authenticated session", () => {

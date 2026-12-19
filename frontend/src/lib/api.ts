@@ -18,7 +18,10 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:800
 
 export function mediaUrl(relativePath: string | null | undefined): string {
   if (!relativePath) return "";
-  return relativePath.startsWith("http") ? relativePath : `${API_BASE}${relativePath}`;
+  if (/^https?:\/\//i.test(relativePath) || relativePath.startsWith("//")) {
+    return relativePath;
+  }
+  return `${API_BASE}${relativePath.startsWith("/") ? "" : "/"}${relativePath}`;
 }
 
 export function getStoredToken(): string | null {
@@ -29,7 +32,12 @@ export function getStoredToken(): string | null {
 export function getStoredUser(): User | null {
   if (typeof window === "undefined") return null;
   const raw = localStorage.getItem("sadaform_user");
-  return raw ? (JSON.parse(raw) as User) : null;
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as User;
+  } catch {
+    return null;
+  }
 }
 
 export function saveAuthSession(data: TokenResponse): void {

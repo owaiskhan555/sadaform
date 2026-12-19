@@ -52,9 +52,11 @@ export default function OfficerPage() {
         sadaApi.listCustomDocuments(),
       ]);
       // Prioritize ESCALATED submissions at the top of the queue
-      const sorted = [...subs].sort((a, b) =>
-        a.status === "ESCALATED" && b.status !== "ESCALATED" ? -1 : 1
-      );
+      const sorted = [...subs].sort((a, b) => {
+        if (a.status === "ESCALATED" && b.status !== "ESCALATED") return -1;
+        if (b.status === "ESCALATED" && a.status !== "ESCALATED") return 1;
+        return 0;
+      });
       setSubmissions(sorted);
       setTemplates(tpls);
       setCustomDocs(docs);
