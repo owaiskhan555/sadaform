@@ -38,6 +38,23 @@ afterEach(() => {
 });
 
 describe("API client", () => {
+  it("prepends https:// when NEXT_PUBLIC_API_URL omits the scheme", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "spectacular-serenity-production-f81284e1.up.railway.app/");
+    const mod = await import("@/lib/api");
+    expect(mod.API_BASE).toBe("https://spectacular-serenity-production-f81284e1.up.railway.app");
+
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://spectacular-serenity-production-f81284e1.up.railway.app/");
+    const modWithScheme = await import("@/lib/api");
+    expect(modWithScheme.API_BASE).toBe(
+      "https://spectacular-serenity-production-f81284e1.up.railway.app"
+    );
+
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
   it("builds media URLs without changing absolute URLs", () => {
     expect(mediaUrl(null)).toBe("");
     expect(mediaUrl("/uploads/file.pdf")).toBe("http://127.0.0.1:8000/uploads/file.pdf");

@@ -14,9 +14,14 @@ import {
   VoiceAttemptResult,
 } from "@/types/sadaform";
 
-export const API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
+const rawApiBase = (
+  process.env.NEXT_PUBLIC_API_URL?.trim() || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
+
+export const API_BASE =
+  /^https?:\/\//i.test(rawApiBase) || rawApiBase.startsWith("/")
+    ? rawApiBase
+    : `${/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(rawApiBase) ? "http" : "https"}://${rawApiBase}`;
 
 export function mediaUrl(relativePath: string | null | undefined): string {
   if (!relativePath) return "";
