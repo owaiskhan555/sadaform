@@ -1,7 +1,6 @@
 "use client";
 
 import { MouseEvent, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,7 +15,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
-import { getStoredUser, mediaUrl, sadaApi } from "@/lib/api";
+import { getStoredToken, getStoredUser, mediaUrl, sadaApi } from "@/lib/api";
 import { CustomDocument, CustomFieldPlacement, User } from "@/types/sadaform";
 
 function encodePcmToWav(samples: Float32Array, inputSampleRate: number): Blob | null {
@@ -74,7 +73,6 @@ function encodePcmToWav(samples: Float32Array, inputSampleRate: number): Blob | 
 
 
 export default function DocumentStudioPage() {
-  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [documents, setDocuments] = useState<CustomDocument[]>([]);
   const [activeDoc, setActiveDoc] = useState<CustomDocument | null>(null);
@@ -106,14 +104,34 @@ export default function DocumentStudioPage() {
   const processorRef = useRef<ScriptProcessorNode | null>(null);
 
   useEffect(() => {
-    const stored = getStoredUser();
-    if (!stored) {
-      router.push("/");
-      return;
+    let cancelled = false;
+
+    async function initSession() {
+      try {
+        let activeUser = getStoredUser();
+        if (!activeUser || !getStoredToken()) {
+          const guest = await sadaApi.continueAsGuest();
+          activeUser = guest.user;
+        }
+        if (cancelled) return;
+        setUser(activeUser);
+        await loadDocuments();
+        if (!cancelled) {
+          const refreshedUser = getStoredUser();
+          if (refreshedUser) setUser(refreshedUser);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to initialize session");
+        }
+      }
     }
-    queueMicrotask(() => setUser(stored));
-    loadDocuments();
-  }, [router]);
+
+    void initSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function loadDocuments() {
     try {

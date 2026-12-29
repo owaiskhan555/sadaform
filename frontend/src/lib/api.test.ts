@@ -127,4 +127,67 @@ describe("API client", () => {
       "Invalid credentials"
     );
   });
+
+  it("recovers from 401 on non-auth endpoints by creating a fresh guest session and retrying", async () => {
+    const freshGuest: TokenResponse = {
+      access_token: "fresh-guest-token",
+      token_type: "bearer",
+      user: {
+        id: "guest-2",
+        full_name: "Guest Citizen (ABCD)",
+        email: "guest_abcd@guest.sadaform.pk",
+        role: "APPLICANT",
+      },
+    };
+    saveAuthSession(session);
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Could not validate authentication token" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(freshGuest), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(sadaApi.listCustomDocuments()).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][0]).toBe("http://127.0.0.1:8000/api/auth/guest");
+    expect(new Headers(fetchMock.mock.calls[2][1]?.headers).get("Authorization")).toBe(
+      "Bearer fresh-guest-token"
+    );
+    expect(getStoredToken()).toBe("fresh-guest-token");
+    expect(getStoredUser()).toEqual(freshGuest.user);
+  });
+
+  it("redirects to home when 401 guest recovery fails", async () => {
+    const locationMock = { href: "/document-studio" };
+    vi.stubGlobal("window", { location: locationMock });
+    saveAuthSession(session);
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(sadaApi.listCustomDocuments()).rejects.toThrow(
+      "Session expired. Please sign in or continue as guest."
+    );
+    expect(getStoredToken()).toBeNull();
+    expect(locationMock.href).toBe("/");
+  });
 });

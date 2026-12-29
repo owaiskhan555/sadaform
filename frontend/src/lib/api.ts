@@ -57,7 +57,34 @@ export function clearAuthSession(): void {
   localStorage.removeItem("sadaform_user");
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+let guestRecoveryPromise: Promise<TokenResponse> | null = null;
+
+async function recoverGuestSession(): Promise<TokenResponse> {
+  if (!guestRecoveryPromise) {
+    guestRecoveryPromise = (async () => {
+      clearAuthSession();
+      const guestRes = await fetch(`${API_BASE}/api/auth/guest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!guestRes.ok) {
+        throw new Error(`HTTP ${guestRes.status}`);
+      }
+      const data = (await guestRes.json()) as TokenResponse;
+      saveAuthSession(data);
+      return data;
+    })().finally(() => {
+      guestRecoveryPromise = null;
+    });
+  }
+  return guestRecoveryPromise;
+}
+
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  retried = false
+): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(init.headers || {});
   if (token) {
@@ -68,6 +95,20 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+
+  if (res.status === 401 && !retried && !path.startsWith("/api/auth/")) {
+    try {
+      await recoverGuestSession();
+    } catch {
+      clearAuthSession();
+      if (typeof window !== "undefined" && window.location) {
+        window.location.href = "/";
+      }
+      throw new Error("Session expired. Please sign in or continue as guest.");
+    }
+    return apiFetch<T>(path, init, true);
+  }
+
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {

@@ -52,9 +52,16 @@ def extract_fields_from_image(image_path: str) -> dict:
     raw_lines: list[str] = []
 
     if _ocr_engine is not None:
-        result, _ = _ocr_engine(image_path)
-        if result:
-            raw_lines = [item[1].strip() for item in result if len(item) > 1 and item[1].strip()]
+        try:
+            ocr_out = _ocr_engine(image_path)
+            result = ocr_out[0] if isinstance(ocr_out, tuple) else ocr_out
+            if result:
+                raw_lines = [
+                    item[1].strip() for item in result if len(item) > 1 and item[1].strip()
+                ]
+        except Exception as exc:
+            print(f"[OCR Extract Error] {exc}")
+            raw_lines = []
 
     full_text = "\n".join(raw_lines).translate(URDU_DIGIT_MAP)
     extracted: dict[str, str] = {}
@@ -114,6 +121,7 @@ def render_completed_document(
     Draws confirmed English text values onto the uploaded document image at normalized
     (x_pct, y_pct) coordinates and exports both a completed PNG and a SHA-256 stamped PDF.
     """
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
     img = Image.open(original_image_disk_path).convert("RGB")
     width, height = img.size
     draw = ImageDraw.Draw(img)
@@ -209,35 +217,40 @@ def detect_form_fields_from_image(image_path: str) -> list[dict]:
     Uses OCR bounding boxes to automatically find every field label on an uploaded
     paper form and place the answer marker inside the input box right below it.
     """
-    img = Image.open(image_path)
-    w, h = img.size
     detected: list[dict] = []
 
     if _ocr_engine is not None:
-        result, _ = _ocr_engine(image_path)
-        if result:
-            for idx, item in enumerate(result):
-                box, text, _ = item
-                clean = text.strip()
-                # Match numbered labels or field prompts ending with ':'
-                if ":" in clean or re.match(r"^\d+[\.\)]\s*[A-Za-z]", clean):
-                    if any(skip in clean.lower() for skip in ("form sf", "signature", "stamp")):
-                        continue
-                    x1, y1 = box[0]
-                    _, y4 = box[2]
-                    x_pct = round(min(0.85, max(0.08, (x1 + 18) / w)), 3)
-                    y_pct = round(min(0.90, max(0.12, (y4 + 34) / h)), 3)
-                    detected.append(
-                        {
-                            "id": f"auto_{idx + 1}",
-                            "label": clean.rstrip(":"),
-                            "prompt_ur": _label_to_urdu_prompt(clean),
-                            "x_pct": x_pct,
-                            "y_pct": y_pct,
-                            "value": "",
-                            "status": "PENDING",
-                        }
-                    )
+        try:
+            img = Image.open(image_path)
+            w, h = img.size
+            ocr_out = _ocr_engine(image_path)
+            result = ocr_out[0] if isinstance(ocr_out, tuple) else ocr_out
+            if result:
+                for idx, item in enumerate(result):
+                    box, text, _ = item
+                    clean = text.strip()
+                    # Match numbered labels or field prompts ending with ':'
+                    if ":" in clean or re.match(r"^\d+[\.\)]\s*[A-Za-z]", clean):
+                        if any(skip in clean.lower() for skip in ("form sf", "signature", "stamp")):
+                            continue
+                        x1, y1 = box[0]
+                        _, y4 = box[2]
+                        x_pct = round(min(0.85, max(0.08, (x1 + 18) / w)), 3)
+                        y_pct = round(min(0.90, max(0.12, (y4 + 34) / h)), 3)
+                        detected.append(
+                            {
+                                "id": f"auto_{idx + 1}",
+                                "label": clean.rstrip(":"),
+                                "prompt_ur": _label_to_urdu_prompt(clean),
+                                "x_pct": x_pct,
+                                "y_pct": y_pct,
+                                "value": "",
+                                "status": "PENDING",
+                            }
+                        )
+        except Exception as exc:
+            print(f"[OCR Detect Fields Error] {exc}")
+            detected = []
 
     if detected:
         return detected

@@ -20,6 +20,7 @@ def generate_official_pdf(db: Session, submission: Submission, actor_id: str) ->
             f"PDF export blocked: submission status is '{submission.status}'. Must be SUBMITTED or APPROVED."
         )
 
+    PDF_DIR.mkdir(parents=True, exist_ok=True)
     output_file = PDF_DIR / f"SadaForm_{submission.id}.pdf"
     doc = SimpleDocTemplate(
         str(output_file),

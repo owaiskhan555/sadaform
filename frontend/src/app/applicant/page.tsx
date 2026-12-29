@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,7 +15,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
-import { getStoredUser, mediaUrl, sadaApi } from "@/lib/api";
+import { getStoredToken, getStoredUser, mediaUrl, sadaApi } from "@/lib/api";
 import {
   FormField,
   FormTemplate,
@@ -26,8 +25,7 @@ import {
 } from "@/types/sadaform";
 
 export default function ApplicantPage() {
-  const router = useRouter();
-  const [user] = useState<User | null>(() => getStoredUser());
+  const [user, setUser] = useState<User | null>(null);
   const [templates, setTemplates] = useState<FormTemplate[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [activeSub, setActiveSub] = useState<Submission | null>(null);
@@ -48,13 +46,34 @@ export default function ApplicantPage() {
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    const stored = getStoredUser();
-    if (!stored) {
-      router.push("/");
-      return;
+    let cancelled = false;
+
+    async function initSession() {
+      try {
+        let activeUser = getStoredUser();
+        if (!activeUser || !getStoredToken()) {
+          const guest = await sadaApi.continueAsGuest();
+          activeUser = guest.user;
+        }
+        if (cancelled) return;
+        setUser(activeUser);
+        await loadInitialData();
+        if (!cancelled) {
+          const refreshedUser = getStoredUser();
+          if (refreshedUser) setUser(refreshedUser);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to initialize session");
+        }
+      }
     }
-    loadInitialData();
-  }, [router]);
+
+    void initSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function loadInitialData() {
     try {
@@ -172,7 +191,7 @@ export default function ApplicantPage() {
     setError(null);
     try {
       const res = await sadaApi.submitVoiceAttempt(activeSub.id, currentField.id, blob);
-      handleAttemptResult(res);
+      await handleAttemptResult(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Voice transcription failed");
     } finally {
@@ -190,7 +209,7 @@ export default function ApplicantPage() {
         currentField.id,
         fallbackInput.trim()
       );
-      handleAttemptResult(res);
+      await handleAttemptResult(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Validation failed");
     } finally {

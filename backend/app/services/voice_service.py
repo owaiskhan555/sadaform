@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from pathlib import Path
 import av
@@ -115,13 +116,15 @@ def transcribe_urdu_audio(audio_file_path: str) -> str:
 
 
 async def synthesize_urdu_tts(text_ur: str) -> str:
+    TTS_DIR.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(text_ur.encode("utf-8")).hexdigest()[:16]
     output_path = TTS_DIR / f"prompt_{digest}.mp3"
     if not output_path.exists():
         try:
             communicate = edge_tts.Communicate(text_ur, URDU_VOICE)
-            await communicate.save(str(output_path))
-        except Exception:
+            await asyncio.wait_for(communicate.save(str(output_path)), timeout=15)
+        except Exception as exc:
+            print(f"[Edge-TTS Error] {exc}")
             if output_path.exists():
                 output_path.unlink()
             return ""

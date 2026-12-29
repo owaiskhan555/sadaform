@@ -1,10 +1,12 @@
+import os
+import traceback
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List
-import os
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -54,8 +56,14 @@ from .services.voice_service import (
 )
 
 
+def _ensure_media_dirs() -> None:
+    for subdir in ("documents", "pdfs", "tts", "uploads"):
+        (MEDIA_DIR / subdir).mkdir(parents=True, exist_ok=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _ensure_media_dirs()
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -72,9 +80,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Allow any localhost / 127.0.0.1 frontend port (3000, 3001, etc.)
-frontend_origin = os.getenv("FRONTEND_URL", "").strip()
-allow_origins = [frontend_origin] if frontend_origin else []
+# Allow Vercel production/preview deployments, configured FRONTEND_URL, and local dev ports
+frontend_origin = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+allow_origins = ["https://sadaform.vercel.app"]
+if frontend_origin and frontend_origin not in allow_origins:
+    allow_origins.append(frontend_origin)
 
 app.add_middleware(
     CORSMiddleware,
@@ -85,6 +95,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    traceback.print_exc()
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc)},
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
+
+
+_ensure_media_dirs()
 # Serve generated TTS prompts, uploaded audio clips, documents, and official PDFs
 app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
 
@@ -300,6 +322,7 @@ async def submit_voice_attempt(
     if not resp or not field:
         raise HTTPException(status_code=404, detail="Field response not found")
 
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(audio_file.filename or "clip.webm").suffix or ".webm"
     saved_name = f"{submission_id}_{field.field_key}_{uuid.uuid4().hex[:8]}{ext}"
     disk_path = UPLOADS_DIR / saved_name
@@ -538,6 +561,7 @@ async def ocr_autofill_submission(
         raise HTTPException(status_code=404, detail="Submission not found")
     _ensure_applicant_owns_resource(sub.applicant_id, current_user)
 
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(document_image.filename or "doc.png").suffix or ".png"
     saved_name = f"ocr_{submission_id}_{uuid.uuid4().hex[:8]}{ext}"
     disk_path = DOCS_DIR / saved_name
@@ -582,6 +606,7 @@ async def upload_blank_document_form(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("APPLICANT", "ADMIN")),
 ):
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(document_image.filename or "form.png").suffix or ".png"
     doc_id = str(uuid.uuid4())
     saved_name = f"blank_{doc_id}{ext}"
@@ -801,6 +826,7 @@ async def quick_transcribe_urdu(
     field_label: str = Form(""),
     current_user: User = Depends(get_current_user),
 ):
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(audio_file.filename or "clip.webm").suffix or ".webm"
     saved_name = f"quick_{uuid.uuid4().hex[:8]}{ext}"
     disk_path = UPLOADS_DIR / saved_name
