@@ -41,6 +41,7 @@ from .schemas import (
 from .seed import seed_initial_data
 from .services.document_service import (
     DOCS_DIR,
+    _to_native_json,
     detect_form_fields_from_image,
     extract_fields_from_image,
     render_completed_document,
@@ -567,8 +568,8 @@ async def ocr_autofill_submission(
     disk_path = DOCS_DIR / saved_name
     disk_path.write_bytes(await document_image.read())
 
-    ocr_result = extract_fields_from_image(str(disk_path))
-    extracted_map: dict = ocr_result["extracted_fields"]
+    ocr_result = _to_native_json(extract_fields_from_image(str(disk_path)))
+    extracted_map: dict = _to_native_json(ocr_result["extracted_fields"])
 
     updated_fields = []
     for resp in sub.responses:
@@ -584,15 +585,17 @@ async def ocr_autofill_submission(
             submission_id=sub.id,
             actor_id=current_user.id,
             action="DOCUMENT_OCR_AUTOFILLED",
-            metadata_json={"extracted": extracted_map, "updated_fields": updated_fields},
+            metadata_json=_to_native_json(
+                {"extracted": extracted_map, "updated_fields": updated_fields}
+            ),
         )
     )
     db.commit()
     db.refresh(sub)
     return {
         "image_url": f"/media/documents/{saved_name}",
-        "ocr_available": ocr_result["ocr_available"],
-        "raw_lines": ocr_result["raw_lines"],
+        "ocr_available": bool(ocr_result["ocr_available"]),
+        "raw_lines": _to_native_json(ocr_result["raw_lines"]),
         "extracted_fields": extracted_map,
         "updated_fields": updated_fields,
         "submission": SubmissionOut.model_validate(sub),
@@ -614,14 +617,14 @@ async def upload_blank_document_form(
     disk_path.write_bytes(await document_image.read())
 
     # Automatically detect all printed form fields & Urdu questions from the image
-    starter_placements = detect_form_fields_from_image(str(disk_path))
+    starter_placements = _to_native_json(detect_form_fields_from_image(str(disk_path)))
 
     doc = CustomDocument(
         id=doc_id,
         applicant_id=current_user.id,
         title=title,
         original_image_path=f"/media/documents/{saved_name}",
-        placements_json=starter_placements,
+        placements_json=_to_native_json(starter_placements),
         status="DRAFT",
     )
     db.add(doc)
@@ -629,11 +632,13 @@ async def upload_blank_document_form(
         AuditLog(
             actor_id=current_user.id,
             action="CUSTOM_DOCUMENT_UPLOADED",
-            metadata_json={
-                "document_id": doc_id,
-                "title": title,
-                "detected_fields": len(starter_placements),
-            },
+            metadata_json=_to_native_json(
+                {
+                    "document_id": doc_id,
+                    "title": title,
+                    "detected_fields": len(starter_placements),
+                }
+            ),
         )
     )
     db.commit()
@@ -666,7 +671,7 @@ def save_and_render_custom_document(
 
     if payload.title:
         doc.title = payload.title
-    placements_data = [p.model_dump() for p in payload.placements]
+    placements_data = _to_native_json([p.model_dump() for p in payload.placements])
     doc.placements_json = placements_data
 
     orig_filename = Path(doc.original_image_path).name
@@ -686,7 +691,9 @@ def save_and_render_custom_document(
         AuditLog(
             actor_id=current_user.id,
             action="CUSTOM_DOCUMENT_COMPLETED",
-            metadata_json={"document_id": doc.id, "fields_filled": len(placements_data)},
+            metadata_json=_to_native_json(
+                {"document_id": doc.id, "fields_filled": len(placements_data)}
+            ),
         )
     )
     db.commit()

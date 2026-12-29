@@ -6,6 +6,11 @@ from pathlib import Path
 from reportlab.lib.pagesizes import A4  # type: ignore[reportMissingModuleSource]
 from reportlab.pdfgen import canvas  # type: ignore[reportMissingModuleSource]
 
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
 # Import Pillow modules dynamically to avoid unresolved static PIL imports.
 Image = importlib.import_module("PIL.Image")
 ImageDraw = importlib.import_module("PIL.ImageDraw")
@@ -15,6 +20,31 @@ from .validation_service import URDU_DIGIT_MAP
 
 DOCS_DIR = Path("media") / "documents"
 DOCS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _to_native_json(obj):
+    """Recursively converts NumPy scalars/arrays and containers into pure Python JSON types."""
+    if np is not None:
+        if isinstance(obj, np.floating):
+            return float(obj)
+        if isinstance(obj, np.integer):
+            return int(obj)
+        if isinstance(obj, np.bool_):
+            return bool(obj)
+        if isinstance(obj, np.ndarray):
+            return _to_native_json(obj.tolist())
+    if obj is None or isinstance(obj, (bool, str, int, float)):
+        return obj
+    if isinstance(obj, dict):
+        return {str(k): _to_native_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_to_native_json(v) for v in obj]
+    if hasattr(obj, "tolist"):
+        return _to_native_json(obj.tolist())
+    if hasattr(obj, "item"):
+        return _to_native_json(obj.item())
+    return obj
+
 
 # Optional ONNX OCR engine (loads if installed)
 _ocr_engine = None
@@ -37,7 +67,10 @@ except Exception:
                     if getattr(out, "scores", None) is not None
                     else [1.0] * len(out.txts)
                 )
-                return [[b, t, s] for b, t, s in zip(out.boxes, out.txts, scores)], None
+                return [
+                    [_to_native_json(b), str(t), float(s)]
+                    for b, t, s in zip(out.boxes, out.txts, scores)
+                ], None
             return None, None
     except Exception:
         _ocr_engine = None
@@ -57,7 +90,7 @@ def extract_fields_from_image(image_path: str) -> dict:
             result = ocr_out[0] if isinstance(ocr_out, tuple) else ocr_out
             if result:
                 raw_lines = [
-                    item[1].strip() for item in result if len(item) > 1 and item[1].strip()
+                    str(item[1]).strip() for item in result if len(item) > 1 and str(item[1]).strip()
                 ]
         except Exception as exc:
             print(f"[OCR Extract Error] {exc}")
@@ -104,11 +137,11 @@ def extract_fields_from_image(image_path: str) -> dict:
                     extracted["full_name"] = " ".join(w.capitalize() for w in words)
                     break
 
-    return {
-        "ocr_available": _ocr_engine is not None,
+    return _to_native_json({
+        "ocr_available": bool(_ocr_engine is not None),
         "raw_lines": raw_lines,
         "extracted_fields": extracted,
-    }
+    })
 
 
 def render_completed_document(
@@ -123,14 +156,14 @@ def render_completed_document(
     """
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     img = Image.open(original_image_disk_path).convert("RGB")
-    width, height = img.size
+    width, height = int(img.size[0]), int(img.size[1])
     draw = ImageDraw.Draw(img)
 
     # Scale font dynamically based on image width
-    font_size = max(18, int(width * 0.024))
+    font_size = int(max(18, int(float(width) * 0.024)))
     try:
         font = ImageFont.truetype("arial.ttf", font_size)
-        badge_font = ImageFont.truetype("arial.ttf", max(12, int(width * 0.014)))
+        badge_font = ImageFont.truetype("arial.ttf", int(max(12, int(float(width) * 0.014))))
     except Exception:
         font = ImageFont.load_default()
         badge_font = font
@@ -222,24 +255,25 @@ def detect_form_fields_from_image(image_path: str) -> list[dict]:
     if _ocr_engine is not None:
         try:
             img = Image.open(image_path)
-            w, h = img.size
+            w, h = float(img.size[0]), float(img.size[1])
             ocr_out = _ocr_engine(image_path)
             result = ocr_out[0] if isinstance(ocr_out, tuple) else ocr_out
             if result:
                 for idx, item in enumerate(result):
-                    box, text, _ = item
-                    clean = text.strip()
+                    box, text = item[0], item[1]
+                    _score = float(item[2]) if len(item) > 2 and item[2] is not None else 1.0
+                    clean = str(text).strip()
                     # Match numbered labels or field prompts ending with ':'
                     if ":" in clean or re.match(r"^\d+[\.\)]\s*[A-Za-z]", clean):
                         if any(skip in clean.lower() for skip in ("form sf", "signature", "stamp")):
                             continue
-                        x1, y1 = box[0]
-                        _, y4 = box[2]
-                        x_pct = round(min(0.85, max(0.08, (x1 + 18) / w)), 3)
-                        y_pct = round(min(0.90, max(0.12, (y4 + 34) / h)), 3)
+                        x1 = float(box[0][0])
+                        y4 = float(box[2][1])
+                        x_pct = round(float(min(0.85, max(0.08, (x1 + 18.0) / w))), 3)
+                        y_pct = round(float(min(0.90, max(0.12, (y4 + 34.0) / h))), 3)
                         detected.append(
                             {
-                                "id": f"auto_{idx + 1}",
+                                "id": f"auto_{int(idx) + 1}",
                                 "label": clean.rstrip(":"),
                                 "prompt_ur": _label_to_urdu_prompt(clean),
                                 "x_pct": x_pct,
@@ -253,7 +287,7 @@ def detect_form_fields_from_image(image_path: str) -> list[dict]:
             detected = []
 
     if detected:
-        return detected
+        return _to_native_json(detected)
 
     # Fallback layout aligned with standard 6-field application forms
     fallback_specs = [
