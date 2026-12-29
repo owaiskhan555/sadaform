@@ -1,34 +1,59 @@
 from typing import Any
+from sqlalchemy import func
 from .models import User, FormTemplate, FormField
 from .auth import hash_password
 
 
-def seed_initial_data(db: Any) -> None:
-    if db.query(User).first():
-        return  # Already seeded
+def _upsert_user(db: Any, email: str, full_name: str, password: str, role: str) -> None:
+    normalized_email = email.strip().lower()
+    existing = db.query(User).filter(func.lower(User.email) == normalized_email).first()
+    if existing:
+        existing.email = normalized_email
+        existing.full_name = full_name
+        existing.password_hash = hash_password(password)
+        existing.role = role
+    else:
+        db.add(
+            User(
+                full_name=full_name,
+                email=normalized_email,
+                password_hash=hash_password(password),
+                role=role,
+            )
+        )
 
-    users = [
-        User(
-            full_name="Ali Raza (Applicant)",
-            email="applicant@sadaform.pk",
-            password_hash=hash_password("pass1234"),
-            role="APPLICANT",
-        ),
-        User(
-            full_name="Sara Khan (Review Officer)",
-            email="officer@sadaform.pk",
-            password_hash=hash_password("pass1234"),
-            role="OFFICER",
-        ),
-        User(
-            full_name="Owais Khan (System Admin)",
-            email="admin@sadaform.pk",
-            password_hash=hash_password("pass1234"),
-            role="ADMIN",
-        ),
-    ]
-    db.add_all(users)
+
+def seed_initial_data(db: Any) -> None:
+    # Always ensure seeded staff accounts exist with current credentials and roles
+    _upsert_user(
+        db,
+        email="admin@sadaform.pk",
+        full_name="System Administrator",
+        password="PASS1234",
+        role="ADMIN",
+    )
+    _upsert_user(
+        db,
+        email="officer@sadaform.pk",
+        full_name="Reviewing Officer",
+        password="PASS1234",
+        role="OFFICER",
+    )
+
+    if not db.query(User).filter(func.lower(User.email) == "applicant@sadaform.pk").first():
+        db.add(
+            User(
+                full_name="Ali Raza (Applicant)",
+                email="applicant@sadaform.pk",
+                password_hash=hash_password("pass1234"),
+                role="APPLICANT",
+            )
+        )
     db.flush()
+
+    if db.query(FormTemplate).first():
+        db.commit()
+        return
 
     template = FormTemplate(
         title_en="Citizen Identity & Service Application",

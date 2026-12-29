@@ -30,7 +30,7 @@ def verify_password(plain_password: str, stored_hash: str) -> bool:
         salt, expected_hex = stored_hash.split("$", 1)
         dk = hashlib.pbkdf2_hmac("sha256", plain_password.encode("utf-8"), salt.encode("utf-8"), 100_000)
         return hmac.compare_digest(dk.hex(), expected_hex)
-    except ValueError:
+    except (ValueError, AttributeError):
         return False
 
 

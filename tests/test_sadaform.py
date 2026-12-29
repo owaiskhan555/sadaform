@@ -136,7 +136,7 @@ def test_two_retry_escalation_and_officer_approval_pdf():
     assert fin_res.json()["pdf_path"] is None
 
     # 6. Officer reviews, corrects CNIC, approves & generates SHA-256 PDF
-    officer_token = get_token("officer@sadaform.pk")
+    officer_token = get_token("officer@sadaform.pk", "PASS1234")
     off_headers = {"Authorization": f"Bearer {officer_token}"}
 
     rev_res = client.post(

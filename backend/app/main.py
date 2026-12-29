@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .auth import (
@@ -182,11 +183,12 @@ def _ensure_applicant_owns_resource(applicant_id: str, current_user: User) -> No
 # ========================
 @app.post("/api/auth/register", response_model=TokenResponse, tags=["Auth"])
 def register(payload: UserCreate, db: Session = Depends(get_db)):
-    if db.query(User).filter(User.email == payload.email).first():
+    normalized_email = payload.email.strip().lower()
+    if db.query(User).filter(func.lower(User.email) == normalized_email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
     user = User(
         full_name=payload.full_name,
-        email=payload.email,
+        email=normalized_email,
         password_hash=hash_password(payload.password),
         role=payload.role,
     )
@@ -199,7 +201,8 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
 
 @app.post("/api/auth/login", response_model=TokenResponse, tags=["Auth"])
 def login(payload: UserLogin, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == payload.email).first()
+    normalized_email = payload.email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     token = create_access_token(user.id, user.role)
